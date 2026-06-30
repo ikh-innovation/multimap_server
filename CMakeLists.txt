@@ -1,18 +1,6 @@
 cmake_minimum_required(VERSION 2.8.3)
 project(multimap_server)
 
-if(NOT "/usr/lib/x86_64-linux-gnu/cmake/sdl2_image/sdl2_image-config.cmake")
-    message("-- Configuring SDL2_image")
-    message("Try to install sdl2...")
-    execute_process(COMMAND sudo apt-get install -y sdl2-*)
-    if(NOT "/usr/lib/x86_64-linux-gnu/cmake/sdl2_image/") 
-        message("/usr/lib/x86_64-linux-gnu/cmake/sdl2_image not found.")
-        execute_process(COMMAND sudo mkdir /usr/lib/x86_64-linux-gnu/cmake/sdl2_image)
-    endif (NOT "/usr/lib/x86_64-linux-gnu/cmake/sdl2_image/")
-    message("Copy cmake file to /usr/lib/x86_64-linux-gnu/cmake/sdl2_image")
-    execute_process(COMMAND sudo cp ${CMAKE_CURRENT_LIST_DIR}/cmake/sdl2_image-config.cmake /usr/lib/x86_64-linux-gnu/cmake/sdl2_image/.)
-endif(NOT "/usr/lib/x86_64-linux-gnu/cmake/sdl2_image/sdl2_image-config.cmake")
-
 find_package(catkin REQUIRED
         COMPONENTS
             roscpp
@@ -24,7 +12,36 @@ find_package(catkin REQUIRED
 
 find_package(Bullet REQUIRED)
 find_package(SDL2 REQUIRED)
-find_package(SDL2_image REQUIRED)
+
+# Try to locate SDL2_image first. Only fall back to installing it (and dropping
+# in the bundled cmake config) when it is genuinely missing. Note: use EXISTS to
+# test for the file -- if(NOT "<string>") tests string truthiness, not the path.
+set(SDL2_IMAGE_CMAKE_DIR "/usr/lib/x86_64-linux-gnu/cmake/sdl2_image")
+find_package(SDL2_image QUIET)
+if(NOT SDL2_image_FOUND)
+    message(STATUS "SDL2_image not found; attempting to install it")
+    execute_process(
+        COMMAND sudo apt-get install -y libsdl2-image-dev
+        RESULT_VARIABLE SDL2_IMAGE_APT_RESULT)
+    if(NOT SDL2_IMAGE_APT_RESULT EQUAL 0)
+        message(FATAL_ERROR
+            "Failed to install libsdl2-image-dev (apt-get returned ${SDL2_IMAGE_APT_RESULT}).\n"
+            "Install it manually or via: rosdep install --from-paths src --ignore-src")
+    endif()
+
+    # Drop the bundled cmake config only if it is still not discoverable.
+    if(NOT EXISTS "${SDL2_IMAGE_CMAKE_DIR}/sdl2_image-config.cmake")
+        if(NOT EXISTS "${SDL2_IMAGE_CMAKE_DIR}")
+            execute_process(COMMAND sudo mkdir -p "${SDL2_IMAGE_CMAKE_DIR}")
+        endif()
+        message(STATUS "Installing bundled sdl2_image cmake config into ${SDL2_IMAGE_CMAKE_DIR}")
+        execute_process(
+            COMMAND sudo cp "${CMAKE_CURRENT_LIST_DIR}/cmake/sdl2_image-config.cmake" "${SDL2_IMAGE_CMAKE_DIR}/")
+    endif()
+
+    # Re-run discovery; now it must succeed.
+    find_package(SDL2_image REQUIRED)
+endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(YAMLCPP yaml-cpp REQUIRED)
