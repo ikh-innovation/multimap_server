@@ -36,6 +36,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <libgen.h>
+#include <stdexcept>
 #include <fstream>
 #include <memory>
 #include <unordered_set>
@@ -89,8 +90,7 @@ public:
     std::ifstream fin(fname.c_str());
     if (fin.fail())
     {
-      ROS_ERROR("Multimap_server could not open %s.", fname.c_str());
-      // exit(-1);
+      throw std::runtime_error(std::string("Multimap_server could not open ") + fname);
     }
 #ifdef HAVE_YAMLCPP_GT_0_5_0
     // The document loading process changed in yaml-cpp 0.5.
@@ -105,37 +105,33 @@ public:
     {
       doc["resolution"] >> resolution;
     }
-    catch (YAML::InvalidScalar)
+    catch (YAML::Exception &)
     {
-      ROS_ERROR("The map does not contain a resolution tag or it is invalid.");
-      exit(-1);
+      throw std::runtime_error("The map does not contain a resolution tag or it is invalid.");
     }
     try
     {
       doc["negate"] >> negate;
     }
-    catch (YAML::InvalidScalar)
+    catch (YAML::Exception &)
     {
-      ROS_ERROR("The map does not contain a negate tag or it is invalid.");
-      exit(-1);
+      throw std::runtime_error("The map does not contain a negate tag or it is invalid.");
     }
     try
     {
       doc["occupied_thresh"] >> occ_th;
     }
-    catch (YAML::InvalidScalar)
+    catch (YAML::Exception &)
     {
-      ROS_ERROR("The map does not contain an occupied_thresh tag or it is invalid.");
-      exit(-1);
+      throw std::runtime_error("The map does not contain an occupied_thresh tag or it is invalid.");
     }
     try
     {
       doc["free_thresh"] >> free_th;
     }
-    catch (YAML::InvalidScalar)
+    catch (YAML::Exception &)
     {
-      ROS_ERROR("The map does not contain a free_thresh tag or it is invalid.");
-      exit(-1);
+      throw std::runtime_error("The map does not contain a free_thresh tag or it is invalid.");
     }
     try
     {
@@ -150,8 +146,7 @@ public:
         mode = RAW;
       else
       {
-        ROS_ERROR("Invalid mode tag \"%s\".", modeS.c_str());
-        exit(-1);
+        throw std::runtime_error(std::string("Invalid mode tag \"") + modeS + "\".");
       }
     }
     catch (YAML::Exception)
@@ -165,10 +160,9 @@ public:
       doc["origin"][1] >> origin[1];
       doc["origin"][2] >> origin[2];
     }
-    catch (YAML::InvalidScalar)
+    catch (YAML::Exception &)
     {
-      ROS_ERROR("The map does not contain an origin tag or it is invalid.");
-      exit(-1);
+      throw std::runtime_error("The map does not contain an origin tag or it is invalid.");
     }
     try
     {
@@ -176,8 +170,7 @@ public:
       // TODO: make this path-handling more robust
       if (mapfname.size() == 0)
       {
-        ROS_ERROR("The image tag cannot be an empty string.");
-        exit(-1);
+        throw std::runtime_error("The image tag cannot be an empty string.");
       }
       if (mapfname[0] != '/')
       {
@@ -187,10 +180,9 @@ public:
         free(fname_copy);
       }
     }
-    catch (YAML::InvalidScalar)
+    catch (YAML::Exception &)
     {
-      ROS_ERROR("The map does not contain an image tag or it is invalid.");
-      exit(-1);
+      throw std::runtime_error("The map does not contain an image tag or it is invalid.");
     }
 
     ROS_INFO("Loading map from image \"%s\"", mapfname.c_str());
@@ -198,10 +190,9 @@ public:
     {
       multimap_server::loadMapFromFile(&map_resp_, mapfname.c_str(), resolution, negate, occ_th, free_th, origin, mode);
     }
-    catch (std::runtime_error e)
+    catch (const std::runtime_error &e)
     {
-      ROS_ERROR("%s", e.what());
-      exit(-1);
+      throw std::runtime_error(std::string("Failed to load map image: ") + e.what());
     }
     // To make sure get a consistent time in simulation
     ros::Time::waitForValid();
@@ -293,8 +284,7 @@ public:
 
     if (false == loadEnvironmentsFromYAML(fname, &msg))
     {
-      ROS_ERROR("Multimap_server could not open %s: %s Shutting down", fname.c_str(), msg);
-      exit(-1);
+      throw std::runtime_error("Multimap_server could not open " + fname + ": " + msg + " Shutting down");
     }
     else
     {
@@ -389,14 +379,17 @@ private:
           {
             if (!pn.getParam("maps_path", map_path_root))
             {
-              ROS_ERROR("maps_package nor maps_path (or param) field are defined");
-              exit(-1);
+              *msg = "maps_package nor maps_path (or param) field are defined for environment " +
+                     namespace_iterator->first.as<std::string>();
+              ROS_ERROR_STREAM(*msg);
+              return false;
             }
           }
           catch (const std::exception &e)
           {
-            ROS_ERROR("maps_package nor maps_path field are defined");
-            exit(-1);
+            *msg = std::string("maps_package nor maps_path field are defined: ") + e.what();
+            ROS_ERROR_STREAM(*msg);
+            return false;
           }
         }
       }
@@ -625,7 +618,7 @@ private:
                     " exists but could not be deleted from environments_vector and maps_vector. This is a "
                     "fatal bug, check ASAP";
         }
-        exit(-1);
+        ROS_ERROR_STREAM(res.msg);
         return true;
       }
     }
